@@ -1,0 +1,164 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK & Command Line Tools
+        uses: android-actions/setup-android@v3
+
+      - name: Create minimal Android WebView project
+        run: |
+          mkdir -p app/src/main/java/com/ayan/proapp app/src/main/res/layout app/src/main/res/values app/src/main/assets
+
+          cat << 'EOF' > settings.gradle
+          rootProject.name = "AyanProApp"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          buildscript {
+            repositories {
+              google()
+              mavenCentral()
+            }
+            dependencies {
+              classpath 'com.android.tools.build:gradle:8.5.2'
+            }
+          }
+          allprojects {
+            repositories {
+              google()
+              mavenCentral()
+            }
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+            id 'com.android.application'
+          }
+          android {
+            namespace 'com.ayan.proapp'
+            compileSdk 34
+            defaultConfig {
+              applicationId "com.ayan.proapp"
+              minSdk 23
+              targetSdk 34
+              versionCode 1
+              versionName "1.0"
+            }
+            buildTypes {
+              release {
+                minifyEnabled false
+              }
+              debug {
+                minifyEnabled false
+              }
+            }
+          }
+          dependencies {
+            implementation 'androidx.appcompat:appcompat:1.7.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application
+              android:label="Ayan Pro"
+              android:usesCleartextTraffic="true"
+              android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/ayan/proapp/MainActivity.java
+          package com.ayan.proapp;
+
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.appcompat.app.AppCompatActivity;
+
+          public class MainActivity extends AppCompatActivity {
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              WebView webView = new WebView(this);
+              WebSettings settings = webView.getSettings();
+              settings.setJavaScriptEnabled(true);
+              settings.setDomStorageEnabled(true);
+              webView.setWebViewClient(new WebViewClient());
+              webView.loadUrl("file:///android_asset/index.html");
+              setContentView(webView);
+            }
+          }
+          EOF
+
+          if [ -f "index.html" ]; then
+            cp index.html app/src/main/assets/index.html
+          else
+            cat << 'EOF' > app/src/main/assets/index.html
+            <!doctype html>
+            <html lang="ar" dir="rtl">
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <title>Ayan Pro</title>
+              <style>
+                body { font-family: sans-serif; background:#0f172a; color:#f8fafc; display:flex; align-items:center; justify-content:center; height:100vh; margin:0; text-align:center; }
+                .card { padding:24px; border-radius:16px; background:#1e293b; max-width:340px; }
+                button { margin-top:14px; padding:10px 18px; border:0; border-radius:10px; background:#38bdf8; color:#0f172a; font-weight:bold; }
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <h2>أهلاً بك في Ayan Pro</h2>
+                <p>تم بناء هذا التطبيق عبر GitHub Actions.</p>
+                <button onclick="alert('يعمل بنجاح!')">تجربة</button>
+              </div>
+            </body>
+            </html>
+            EOF
+          fi
+
+      - name: Install Gradle & Build Debug APK
+        run: |
+          gradle --version || true
+          sudo apt-get update && sudo apt-get install -y gradle
+          gradle assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyanPro-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
