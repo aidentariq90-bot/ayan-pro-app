@@ -8,6 +8,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,8 +22,29 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Setup Android SDK & Command Line Tools
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK Licenses & Install Packages
+        run: |
+          SDKMANAGER=""
+          for candidate in \
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "$ANDROID_HOME/cmdline-tools/bin/sdkmanager"
+          do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          fi
+
+          echo "Using sdkmanager: ${SDKMANAGER:-none}"
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+            yes | "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0" || true
+          fi
 
       - name: Create minimal Android WebView project
         run: |
@@ -153,9 +178,9 @@ jobs:
 
       - name: Install Gradle & Build Debug APK
         run: |
-          gradle --version || true
           sudo apt-get update && sudo apt-get install -y gradle
-          gradle assembleDebug --no-daemon
+          gradle wrapper --gradle-version 8.7 --distribution-type bin
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
